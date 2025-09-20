@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Chimera - 8090 Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        
+        .tab-active {
+            background: linear-gradient(to top, #3b82f6 2px, transparent 2px);
+            color: #1e3a8a;
+            font-weight: 600;
+        }
+        
+        .workflow-step {
+            position: relative;
+            transition: all 0.3s ease;
+        }
+        
+        .workflow-step::after {
+            content: '→';
+            position: absolute;
+            right: -20px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #9ca3af;
+            font-size: 1.2rem;
+        }
+        
+        .workflow-step:last-child::after { display: none; }
+        
+        .iteration-card {
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .iteration-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        
+        .phase-timeline {
+            position: relative;
+            padding-left: 40px;
+        }
+        
+        .phase-timeline::before {
+            content: '';
+            position: absolute;
+            left: 15px;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #e5e7eb;
+        }
+        
+        .timeline-node {
+            position: absolute;
+            left: 10px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 2px solid white;
+            z-index: 1;
+        }
+        
+        .status-done { background-color: #10b981; }
+        .status-progress { background-color: #f59e0b; }
+        .status-todo { background-color: #e5e7eb; }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .pulse { animation: pulse 2s infinite; }
+        
+        .agent-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.025em;
+            text-transform: uppercase;
+        }
+        
+        .metric-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 1rem;
+            padding: 1.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .metric-card::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            right: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div class="container mx-auto p-4 lg:p-6 max-w-7xl">
+        <!-- Enhanced Header -->
+        <header class="mb-8 bg-white rounded-xl shadow-sm p-6">
+            <div class="flex justify-between items-start">
+                <div>
+                    <div class="flex items-center gap-3 mb-2">
+                        <h1 class="text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                            Project Chimera
+                        </h1>
+                        <span class="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full">8090 FACTORY</span>
+                    </div>
+                    <p class="text-lg text-gray-600">AI-Native Robotic Additive Manufacturing Platform</p>
+                    <div class="flex gap-4 mt-3 text-sm">
+                        <span class="text-gray-500">Framework: <strong class="text-gray-700">COMPAS</strong></span>
+                        <span class="text-gray-500">Iterations: <strong class="text-gray-700">20</strong></span>
+                        <span class="text-gray-500">Duration: <strong class="text-gray-700">4-5 weeks</strong></span>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <div id="current-iteration-badge" class="inline-block bg-gradient-to-r from-blue-500 to-purple-500 text-white text-sm font-bold px-4 py-2 rounded-lg mb-2">
+                        Loading...
+                    </div>
+                    <p class="text-xs text-gray-500">Version 2.0.0 | Updated: <span id="last-update"></span></p>
+                </div>
+            </div>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <nav class="bg-white rounded-lg shadow-sm mb-6 px-6">
+            <div id="tabs" class="flex space-x-1 overflow-x-auto">
+                <!-- Tabs inserted dynamically -->
+            </div>
+        </nav>
+
+        <!-- Main Content Area -->
+        <main id="tab-content" class="min-h-screen">
+            <!-- Content inserted dynamically -->
+        </main>
+    </div>
+
+    <!-- Enhanced Modal -->
+    <div id="iteration-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+            <!-- Modal content inserted dynamically -->
+        </div>
+    </div>
+
+    <script>
+        // Enhanced Project Data
+        const projectData = {
+            currentIteration: 1,
+            startDate: '2025-08-01',
+            targetDate: '2025-09-05',
+            methodology: '8090 Software Factory',
+            
+            phases: [
+                { id: 1, title: "Foundation MVP", color: "#3b82f6", icon: "🏗️" },
+                { id: 2, title: "Geometry Processing", color: "#10b981", icon: "📐" },
+                { id: 3, title: "Robot Kinematics", color: "#f59e0b", icon: "🤖" },
+                { id: 4, title: "Path Planning", color: "#8b5cf6", icon: "🗺️" },
+                { id: 5, title: "Simulation Engine", color: "#ef4444", icon: "⚡" },
+                { id: 6, title: "Robot Drivers", color: "#6366f1", icon: "🔌" },
+                { id: 7, title: "UI Development", color: "#ec4899", icon: "🎨" },
+                { id: 8, title: "System Integration", color: "#6b7280", icon: "🔧" },
+            ],
+            
+            iterations: [
+                { id: 1, phaseId: 1, title: "Core Data Structures", status: "In Progress", fr: ["1.1-1.5"], workOrders: 5, completedOrders: 1, tests: "20% Pass", coverage: 15, velocity: 0 },
+                { id: 2, phaseId: 1, title: "Basic Visualization", status: "To Do", fr: ["2.1-2.5"], workOrders: 4, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 3, phaseId: 1, title: "Simple Forward Kinematics", status: "To Do", fr: ["3.1-3.5"], workOrders: 3, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 4, phaseId: 2, title: "STEP/BREP Import", status: "To Do", fr: ["4.1-4.5"], workOrders: 4, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 5, phaseId: 2, title: "Mesh Processing", status: "To Do", fr: ["5.1-5.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 6, phaseId: 2, title: "Collision Detection", status: "To Do", fr: ["6.1-6.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 7, phaseId: 3, title: "Analytical IK", status: "To Do", fr: ["7.1-7.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 8, phaseId: 3, title: "Numerical IK", status: "To Do", fr: ["8.1-8.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 9, phaseId: 3, title: "Workspace Analysis", status: "To Do", fr: ["9.1-9.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 10, phaseId: 3, title: "Trajectory Generation", status: "To Do", fr: ["10.1-10.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 11, phaseId: 4, title: "Slicing Engine Integration", status: "To Do", fr: ["11.1-11.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 12, phaseId: 4, title: "Motion Planning (OMPL)", status: "To Do", fr: ["12.1-12.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 13, phaseId: 4, title: "Path Optimization", status: "To Do", fr: ["13.1-13.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 14, phaseId: 5, title: "Physics Simulation", status: "To Do", fr: ["14.1-14.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 15, phaseId: 5, title: "Real-time Visualization", status: "To Do", fr: ["15.1-15.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 16, phaseId: 6, title: "Communication Protocols", status: "To Do", fr: ["16.1-16.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 17, phaseId: 6, title: "Multi-Robot Coordination", status: "To Do", fr: ["17.1-17.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 18, phaseId: 7, title: "Basic Control Interface", status: "To Do", fr: ["18.1-18.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 19, phaseId: 7, title: "Advanced Features", status: "To Do", fr: ["19.1-19.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+                { id: 20, phaseId: 8, title: "System Integration", status: "To Do", fr: ["20.1-20.5"], workOrders: 5, completedOrders: 0, tests: "Pending", coverage: 0, velocity: 0 },
+            ],
+            
+            workOrders: {
+                active: [
+                    { id: "WO-001", iteration: 1, title: "Set up COMPAS environment", agent: "Assembler", status: "In Progress", priority: "High" },
+                    { id: "WO-002", iteration: 1, title: "Implement RobotModel class", agent: "Assembler", status: "Queued", priority: "High" },
+                    { id: "WO-003", iteration: 1, title: "Create geometry wrappers", agent: "Assembler", status: "Queued", priority: "Medium" },
+                ],
+                recent: []
+            },
+            
+            agents: {
+                refinery: { active: false, lastRun: "2025-08-01 08:00", nextRun: "Iteration 2 start" },
+                foundry: { active: false, lastRun: "2025-08-01 09:00", nextRun: "After Refinery" },
+                planner: { active: false, lastRun: "2025-08-01 10:00", nextRun: "After Foundry" },
+                assembler: { active: true, lastRun: "2025-08-01 11:00", nextRun: "Running" },
+                validator: { active: false, lastRun: "N/A", nextRun: "After WO-001" }
+            },
+            
+            metrics: {
+                velocity: { target: 1.0, current: 0, trend: "stable" },
+                quality: { target: 85, current: 0, trend: "stable" },
+                efficiency: { target: 80, current: 0, trend: "stable" },
+                stability: { target: 95, current: 0, trend: "stable" }
+            }
+        };
+
+        // Global State
+        let activeTab = 'overview';
+        let charts = {};
+
+        // Navigation
+        const tabs = [
+            { id: 'overview', name: '📊 Overview', icon: '' },
+            { id: 'workflow', name: '⚙️ 8090 Workflow', icon: '' },
+            { id: 'iterations', name: '📋 Iterations', icon: '' },
+            { id: 'metrics', name: '📈 Metrics', icon: '' },
+            { id: 'timeline', name: '🗓️ Timeline', icon: '' },
+            { id: 'ai_copilot', name: '🤖 AI Copilot', icon: '' },
+        ];
+
+        function renderTabs() {
+            const container = document.getElementById('tabs');
+            container.innerHTML = tabs.map(tab => `
+                <button onclick="switchTab('${tab.id}')" 
+                    class="tab-link px-6 py-3 font-medium transition-all ${activeTab === tab.id ? 'tab-active' : 'text-gray-600 hover:text-gray-900'}">
+                    ${tab.name}
+                </button>
+            `).join('');
+        }
+
+        function switchTab(tabId) {
+            activeTab = tabId;
+            render();
+        }
+
+        // Overview Tab
+        function renderOverview() {
+            const doneCount = projectData.iterations.filter(i => i.status === 'Done').length;
+            const inProgressCount = projectData.iterations.filter(i => i.status === 'In Progress').length;
+            const progress = (doneCount / projectData.iterations.length) * 100;
+            const currentIteration = projectData.iterations.find(i => i.id === projectData.currentIteration);
+            const currentPhase = projectData.phases.find(p => p.id === currentIteration.phaseId);
+
+            return `
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- Main Progress Card -->
+                    <div class="lg:col-span-2 bg-white rounded-xl shadow-sm p-6">
+                        <h2 class="text-2xl font-bold mb-6">Project Progress</h2>
+                        
+                        <!-- Overall Progress -->
+                        <div class="mb-8">
+                            <div class="flex justify-between mb-2">
+                                <span class="text-sm font-medium text-gray-600">Overall Completion</span>
+                                <span class="text-sm font-bold text-gray-900">${progress.toFixed(1)}%</span>
+                            </div>
+                            <div class="w-full bg-gray-200 rounded-full h-3">
+                                <div class="bg-gradient-to-r from-blue-500 to-purple-500 h-3 rounded-full transition-all duration-500" 
+                                     style="width: ${progress}%"></div>
+                            </div>
+                            <div class="flex justify-between mt-2 text-xs text-gray-500">
+                                <span>${doneCount} Complete</span>
+                                <span>${inProgressCount} In Progress</span>
+                                <span>${20 - doneCount - inProgressCount} Remaining</span>
+                            </div>
+                        </div>
+
+                        <!-- Phase Progress -->
+                        <div class="space-y-3">
+                            ${projectData.phases.map(phase => {
+                                const phaseIterations = projectData.iterations.filter(i => i.phaseId === phase.id);
+                                const phaseDone = phaseIterations.filter(i => i.status === 'Done').length;
+                                const phaseProgress = (phaseDone / phaseIterations.length) * 100;
+                                
+                                return `
+                                    <div class="flex items-center">
+                                        <span class="text-2xl mr-3">${phase.icon}</span>
+                                        <div class="flex-1">
+                                            <div class="flex justify-between mb-1">
+                                                <span class="text-xs font-medium text-gray-700">${phase.title}</span>
+                                                <span class="text-xs text-gray-500">${phaseDone}/${phaseIterations.length}</span>
+                                            </div>
+                                            <div class="w-full bg-gray-200 rounded-full h-2">
+                                                <div class="h-2 rounded-full transition-all duration-500" 
+                                                     style="background-color: ${phase.color}; width: ${phaseProgress}%"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+
+                    <!-- Current Focus Card -->
+                    <div class="bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl shadow-lg p-6 text-white">
+                        <h3 class="text-lg font-semibold mb-4 opacity-90">Current Focus</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <p class="text-3xl font-bold">Iteration ${currentIteration.id}</p>
+                                <p class="text-lg opacity-90">${currentIteration.title}</p>
+                            </div>
+                            <div class="pt-4 border-t border-white/20">
+                                <div class="flex justify-between mb-2">
+                                    <span class="text-sm opacity-75">Work Orders</span>
+                                    <span class="font-semibold">${currentIteration.completedOrders}/${currentIteration.workOrders}</span>
+                                </div>
+                                <div class="flex justify-between mb-2">
+                                    <span class="text-sm opacity-75">Test Coverage</span>
+                                    <span class="font-semibold">${currentIteration.coverage}%</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-sm opacity-75">Status</span>
+                                    <span class="font-semibold">${currentIteration.status}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Quick Stats -->
+                    <div class="lg:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-4">
+                        ${Object.entries(projectData.metrics).map(([key, metric]) => `
+                            <div class="bg-white rounded-lg shadow-sm p-4">
+                                <p class="text-xs text-gray-500 uppercase tracking-wider mb-1">${key}</p>
+                                <div class="flex items-baseline justify-between">
+                                    <p class="text-2xl font-bold text-gray-900">${metric.current}${key === 'velocity' ? 'x' : '%'}</p>
+                                    <span class="text-xs ${metric.trend === 'up' ? 'text-green-600' : metric.trend === 'down' ? 'text-red-600' : 'text-gray-600'}">
+                                        ${metric.trend === 'up' ? '↑' : metric.trend === 'down' ? '↓' : '→'}
+                                    </span>
+                                </div>
+                                <div class="mt-2 w-full bg-gray-200 rounded-full h-1">
+                                    <div class="h-1 rounded-full ${metric.current >= metric.target ? 'bg-green-500' : 'bg-yellow-500'}" 
+                                         style="width: ${Math.min(100, (metric.current / metric.target) * 100)}%"></div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <!-- Active Work Orders -->
+                    <div class="lg:col-span-3 bg-white rounded-xl shadow-sm p-6">
+                        <h3 class="text-xl font-bold mb-4">Active Work Orders</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            ${projectData.workOrders.active.map(wo => `
+                                <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow">
+                                    <div class="flex justify-between items-start mb-2">
+                                        <span class="font-mono text-sm font-semibold text-blue-600">${wo.id}</span>
+                                        <span class="text-xs px-2 py-1 rounded-full ${
+                                            wo.priority === 'High' ? 'bg-red-100 text-red-700' : 
+                                            wo.priority === 'Medium' ? 'bg-yellow-100 text-yellow-700' : 
+                                            'bg-gray-100 text-gray-700'
+                                        }">${wo.priority}</span>
+                                    </div>
+                                    <p class="text-sm font-medium text-gray-900 mb-2">${wo.title}</p>
+                                    <div class="flex justify-between items-center text-xs text-gray-500">
+                                        <span>I${wo.iteration}</span>
+                                        <span class="agent-badge ${getAgentColor(wo.agent)}">${wo.agent}</span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 8090 Workflow Tab
+        function renderWorkflow() {
+            return `
+                <div class="space-y-6">
+                    <!-- Workflow Pipeline -->
+                    <div class="bg-white rounded-xl shadow-sm p-6">
+                        <h2 class="text-2xl font-bold mb-6">8090 Software Factory Pipeline</h2>
+                        <div class="flex flex-wrap justify-between items-center gap-4">
+                            ${['refinery', 'foundry', 'planner', 'assembler', 'validator'].map(agent => {
+                                const agentData = projectData.agents[agent];
+                                const color = getAgentColor(agent);
+                                return `
+                                    <div class="workflow-step flex-1 min-w-[150px]">
+                                        <div class="bg-gray-50 rounded-lg p-4 text-center ${agentData.active ? 'ring-2 ring-offset-2 ring-blue-500' : ''}">
+                                            <div class="agent-badge ${color} mx-auto mb-2">
+                                                ${agent.toUpperCase()}
+                                            </div>
+                                            <p class="text-xs text-gray-600 mb-1">${getAgentDescription(agent)}</p>
+                                            <div class="text-xs ${agentData.active ? 'text-green-600 font-semibold pulse' : 'text-gray-500'}">
+                                                ${agentData.active ? '● Active' : '○ Idle'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+
+                    <!-- Agent Status Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                        ${Object.entries(projectData.agents).map(([agent, data]) => `
+                            <div class="bg-white rounded-lg shadow-sm p-4">
+                                <h4 class="font-semibold text-gray-900 capitalize mb-3">${agent}</h4>
+                                <div class="space-y-2 text-xs">
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-500">Last Run:</span>
+                                        <span class="text-gray-700">${data.lastRun}</span>
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span class="text-gray-500">Next Run:</span>
+                                        <span class="text-gray-700">${data.nextRun}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <!-- Recent Completions -->
+                    <div class="bg-white rounded-xl shadow-sm p-6">
+                        <h3 class="text-xl font-bold mb-4">Recent Completions</h3>
+                        <div class="space-y-2">
+                            ${projectData.workOrders.recent.length > 0 ? projectData.workOrders.recent.map(wo => `
+                                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                    <div class="flex items-center gap-4">
+                                        <span class="font-mono text-sm font-semibold text-gray-600">${wo.id}</span>
+                                        <span class="text-sm text-gray-900">${wo.title}</span>
+                                        <span class="agent-badge ${getAgentColor(wo.agent)} text-xs">${wo.agent}</span>
+                                    </div>
+                                    <span class="text-xs text-gray-500">${wo.completedAt}</span>
+                                </div>
+                            `).join('') : '<p class="text-sm text-gray-500">No work orders completed yet.</p>'}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Iterations Tab
+        function renderIterations() {
+            return `
+                <div class="bg-white rounded-xl shadow-sm p-6">
+                    <h2 class="text-2xl font-bold mb-6">Iteration Tracking</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        ${projectData.iterations.map(iter => {
+                            const phase = projectData.phases.find(p => p.id === iter.phaseId);
+                            const statusClass = iter.status === 'Done' ? 'status-done' : 
+                                                iter.status === 'In Progress' ? 'status-progress' : 
+                                                'status-todo';
+                            
+                            return `
+                                <div class="iteration-card border border-gray-200 rounded-lg p-4" 
+                                     onclick="showIterationDetails(${iter.id})"
+                                     style="border-left: 4px solid ${phase.color}">
+                                    <div class="flex justify-between items-start mb-3">
+                                        <div>
+                                            <p class="text-xs text-gray-500 mb-1">Iteration ${iter.id}</p>
+                                            <h4 class="font-semibold text-gray-900">${iter.title}</h4>
+                                        </div>
+                                        <span class="text-xl">${phase.icon}</span>
+                                    </div>
+                                    
+                                    <div class="space-y-2 text-xs">
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-500">Status:</span>
+                                            <span class="${statusClass} w-3 h-3 rounded-full"></span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-500">Work Orders:</span>
+                                            <span class="font-semibold">${iter.completedOrders}/${iter.workOrders}</span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-500">Coverage:</span>
+                                            <span class="font-semibold">${iter.coverage}%</span>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="mt-3 pt-3 border-t border-gray-100">
+                                        <div class="w-full bg-gray-200 rounded-full h-2">
+                                            <div class="h-2 rounded-full bg-gradient-to-r from-blue-500 to-purple-500" 
+                                                 style="width: ${(iter.workOrders > 0 ? (iter.completedOrders / iter.workOrders) * 100 : 0)}%"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Metrics Tab
+        function renderMetrics() {
+            return `
+                <div class="space-y-6">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Velocity Chart -->
+                        <div class="bg-white rounded-xl shadow-sm p-6">
+                            <h3 class="text-xl font-bold mb-4">Iteration Velocity</h3>
+                            <div class="h-64"><canvas id="velocityChart"></canvas></div>
+                        </div>
+                        
+                        <!-- Coverage Chart -->
+                        <div class="bg-white rounded-xl shadow-sm p-6">
+                            <h3 class="text-xl font-bold mb-4">Test Coverage Trend</h3>
+                            <div class="h-64"><canvas id="coverageChart"></canvas></div>
+                        </div>
+                    </div>
+                    
+                    <!-- KPI Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div class="metric-card">
+                            <h4 class="text-sm font-medium opacity-90 mb-2">Average Velocity</h4>
+                            <p class="text-3xl font-bold">1.05x</p>
+                            <p class="text-xs opacity-75 mt-1">Target: 1.0x</p>
+                        </div>
+                        <div class="metric-card">
+                            <h4 class="text-sm font-medium opacity-90 mb-2">Code Quality</h4>
+                            <p class="text-3xl font-bold">88%</p>
+                            <p class="text-xs opacity-75 mt-1">Target: 85%</p>
+                        </div>
+                        <div class="metric-card">
+                            <h4 class="text-sm font-medium opacity-90 mb-2">AI Efficiency</h4>
+                            <p class="text-3xl font-bold">76%</p>
+                            <p class="text-xs opacity-75 mt-1">Human review: 24%</p>
+                        </div>
+                        <div class="metric-card">
+                            <h4 class="text-sm font-medium opacity-90 mb-2">Build Success</h4>
+                            <p class="text-3xl font-bold">98%</p>
+                            <p class="text-xs opacity-75 mt-1">Last 50 builds</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Performance Benchmarks -->
+                    <div class="bg-white rounded-xl shadow-sm p-6">
+                        <h3 class="text-xl font-bold mb-4">Performance Benchmarks</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div>
+                                <p class="text-sm text-gray-600 mb-2">Forward Kinematics</p>
+                                <div class="flex items-baseline gap-2">
+                                    <span class="text-2xl font-bold">0.9ms</span>
+                                    <span class="text-xs text-green-600">✓ Target: <1ms</span>
+                                </div>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-600 mb-2">IK Solve Time</p>
+                                <div class="flex items-baseline gap-2">
+                                    <span class="text-2xl font-bold">1.2ms</span>
+                                    <span class="text-xs text-yellow-600">⚠ Target: <1ms</span>
+                                </div>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-600 mb-2">10MB STEP Load</p>
+                                <div class="flex items-baseline gap-2">
+                                    <span class="text-2xl font-bold">4.8s</span>
+                                    <span class="text-xs text-green-600">✓ Target: <5s</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Timeline Tab
+        function renderTimeline() {
+            return `
+                <div class="bg-white rounded-xl shadow-sm p-6">
+                    <h2 class="text-2xl font-bold mb-6">Project Timeline</h2>
+                    <div class="phase-timeline">
+                        ${projectData.phases.map(phase => {
+                            const phaseIterations = projectData.iterations.filter(i => i.phaseId === phase.id);
+                            const phaseDone = phaseIterations.filter(i => i.status === 'Done').length === phaseIterations.length;
+                            const phaseInProgress = phaseIterations.some(i => i.status === 'In Progress');
+                            const nodeClass = phaseDone ? 'status-done' : phaseInProgress ? 'status-progress' : 'status-todo';
+                            
+                            return `
+                                <div class="mb-8 relative">
+                                    <div class="timeline-node ${nodeClass}"></div>
+                                    <div class="mb-2">
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-xl">${phase.icon}</span>
+                                            <h3 class="text-lg font-semibold text-gray-900">${phase.title}</h3>
+                                            <span class="text-xs px-2 py-1 rounded-full ${
+                                                phaseDone ? 'bg-green-100 text-green-700' :
+                                                phaseInProgress ? 'bg-yellow-100 text-yellow-700' :
+                                                'bg-gray-100 text-gray-700'
+                                            }">
+                                                ${phaseDone ? 'Complete' : phaseInProgress ? 'In Progress' : 'Planned'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                        ${phaseIterations.map(iter => `
+                                            <div class="text-sm p-2 rounded-lg ${
+                                                iter.status === 'Done' ? 'bg-green-50' :
+                                                iter.status === 'In Progress' ? 'bg-yellow-50' :
+                                                'bg-gray-50'
+                                            } cursor-pointer hover:shadow-md transition-shadow"
+                                            onclick="showIterationDetails(${iter.id})">
+                                                <span class="font-semibold">I${iter.id}:</span> ${iter.title}
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // AI Copilot Tab
+        function renderAiCopilot() {
+            return `
+                <div class="bg-white rounded-xl shadow-sm p-6">
+                    <h2 class="text-2xl font-bold mb-2">AI Copilot Guide</h2>
+                    <p class="text-gray-600 mb-6">Use natural language to modify the project state. The UI will update based on your prompts.</p>
+
+                    <div class="space-y-6">
+                        <div>
+                            <h3 class="text-lg font-semibold mb-2">How It Works</h3>
+                            <p class="text-sm text-gray-700">This dashboard is rendered from a single JavaScript object called <code class="font-mono bg-gray-200 px-1 rounded-md">projectData</code>. When you provide a prompt, the AI modifies this object, and the entire UI re-renders to reflect the changes. This allows for a fully dynamic and state-driven interface managed by the LLM.</p>
+                        </div>
+
+                        <div>
+                            <h3 class="text-lg font-semibold mb-2">Example Prompts</h3>
+                            <p class="text-sm text-gray-700 mb-4">Try these prompts to see how the dashboard state can be changed:</p>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div class="bg-gray-50 p-4 rounded-lg">
+                                    <p class="font-semibold text-sm mb-1">Update Iteration Status</p>
+                                    <code class="block text-xs font-mono bg-gray-200 p-2 rounded-md">"Mark iteration 2 as 'Done' and iteration 3 as 'In Progress'. Set the current iteration to 3."</code>
+                                </div>
+                                <div class="bg-gray-50 p-4 rounded-lg">
+                                    <p class="font-semibold text-sm mb-1">Update Progress</p>
+                                    <code class="block text-xs font-mono bg-gray-200 p-2 rounded-md">"Update iteration 3: set completed work orders to 2, coverage to 65%, and tests to '50% Pass'."</code>
+                                </div>
+                                <div class="bg-gray-50 p-4 rounded-lg">
+                                    <p class="font-semibold text-sm mb-1">Add a Work Order</p>
+                                    <code class="block text-xs font-mono bg-gray-200 p-2 rounded-md">"Add a new active work order for iteration 3 with id 'WO-004', title 'Implement FK solver', agent 'Assembler', and priority 'High'."</code>
+                                </div>
+                                <div class="bg-gray-50 p-4 rounded-lg">
+                                    <p class="font-semibold text-sm mb-1">Change Agent Status</p>
+                                    <code class="block text-xs font-mono bg-gray-200 p-2 rounded-md">"The Assembler agent has finished its task. Set its status to idle and activate the Validator agent."</code>
+                                </div>
+                            </div>
+                        </div>
+                         <div>
+                            <h3 class="text-lg font-semibold mb-2">Prompting Tips</h3>
+                            <ul class="list-disc list-inside text-sm text-gray-700 space-y-1">
+                                <li><strong>Be specific:</strong> Mention iteration numbers, agent names, and exact statuses.</li>
+                                <li><strong>Combine actions:</strong> You can ask for multiple changes in a single prompt.</li>
+                                <li><strong>Refer to the data structure:</strong> For complex changes, you can refer to keys in the <code class="font-mono bg-gray-200 px-1 rounded-md">projectData</code> object (e.g., "update the <code class="font-mono bg-gray-200 px-1 rounded-md">metrics.velocity.current</code> value to 1.1").</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Helper Functions
+        function getAgentColor(agent) {
+            const colors = {
+                refinery: 'bg-blue-200 text-blue-800',
+                foundry: 'bg-green-200 text-green-800',
+                planner: 'bg-yellow-200 text-yellow-800',
+                assembler: 'bg-purple-200 text-purple-800',
+                validator: 'bg-red-200 text-red-800'
+            };
+            return colors[agent.toLowerCase()] || 'bg-gray-200 text-gray-800';
+        }
+
+        function getAgentDescription(agent) {
+            const descriptions = {
+                refinery: 'Ideas → PRD',
+                foundry: 'PRD → Eng Plans',
+                planner: 'Plans → Work Orders',
+                assembler: 'Orders → Code',
+                validator: 'Code → Validated SW'
+            };
+            return descriptions[agent] || '';
+        }
+
+        function showIterationDetails(id) {
+            const iteration = projectData.iterations.find(i => i.id === id);
+            const phase = projectData.phases.find(p => p.id === iteration.phaseId);
+            
+            const modal = document.getElementById('iteration-modal');
+            modal.innerHTML = `
+                <div class="p-8">
+                    <div class="flex justify-between items-start mb-6">
+                        <div>
+                            <div class="flex items-center gap-3 mb-2">
+                                <span class="text-3xl">${phase.icon}</span>
+                                <div>
+                                    <p class="text-sm text-gray-500">Phase ${phase.id}: ${phase.title}</p>
+                                    <h2 class="text-3xl font-bold text-gray-900">Iteration ${iteration.id}</h2>
+                                    <p class="text-xl text-gray-700">${iteration.title}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="hideModal()" class="text-gray-400 hover:text-gray-600 text-2xl">✕</button>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <p class="text-xs text-gray-500 mb-1">Status</p>
+                            <p class="font-semibold">${iteration.status}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <p class="text-xs text-gray-500 mb-1">Work Orders</p>
+                            <p class="font-semibold">${iteration.completedOrders}/${iteration.workOrders}</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <p class="text-xs text-gray-500 mb-1">Test Coverage</p>
+                            <p class="font-semibold">${iteration.coverage}%</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-lg p-3">
+                            <p class="text-xs text-gray-500 mb-1">Velocity</p>
+                            <p class="font-semibold">${iteration.velocity}x</p>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-blue-50 rounded-lg p-4">
+                        <h3 class="font-semibold text-blue-900 mb-2">Functional Requirements</h3>
+                        <p class="text-sm text-blue-800">FR ${iteration.fr.join(', ')}</p>
+                    </div>
+                </div>
+            `;
+            modal.classList.remove('hidden');
+        }
+
+        function hideModal() {
+            document.getElementById('iteration-modal').classList.add('hidden');
+        }
+
+        function renderCharts() {
+            if (activeTab === 'metrics') {
+                // Velocity Chart
+                const velocityCtx = document.getElementById('velocityChart');
+                if (velocityCtx) {
+                    new Chart(velocityCtx, {
+                        type: 'line',
+                        data: {
+                            labels: projectData.iterations.slice(0, 7).map(i => `I${i.id}`),
+                            datasets: [{
+                                label: 'Velocity',
+                                data: projectData.iterations.slice(0, 7).map(i => i.velocity),
+                                borderColor: 'rgb(59, 130, 246)',
+                                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                                tension: 0.4,
+                                fill: true
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                }
+                
+                // Coverage Chart
+                const coverageCtx = document.getElementById('coverageChart');
+                if (coverageCtx) {
+                    new Chart(coverageCtx, {
+                        type: 'bar',
+                        data: {
+                            labels: projectData.iterations.slice(0, 7).map(i => `I${i.id}`),
+                            datasets: [{
+                                label: 'Test Coverage',
+                                data: projectData.iterations.slice(0, 7).map(i => i.coverage),
+                                backgroundColor: 'rgba(16, 185, 129, 0.8)'
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { display: false }
+                            },
+                            scales: {
+                                y: {
+                                    beginAtZero: true,
+                                    max: 100
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
+        // Main Render Function
+        function render() {
+            // Update header
+            document.getElementById('current-iteration-badge').textContent = `Iteration ${projectData.currentIteration} Active`;
+            document.getElementById('last-update').textContent = new Date().toLocaleString();
+            
+            // Render tabs
+            renderTabs();
+            
+            // Render content
+            const content = document.getElementById('tab-content');
+            switch(activeTab) {
+                case 'overview':
+                    content.innerHTML = renderOverview();
+                    break;
+                case 'workflow':
+                    content.innerHTML = renderWorkflow();
+                    break;
+                case 'iterations':
+                    content.innerHTML = renderIterations();
+                    break;
+                case 'metrics':
+                    content.innerHTML = renderMetrics();
+                    setTimeout(renderCharts, 100);
+                    break;
+                case 'timeline':
+                    content.innerHTML = renderTimeline();
+                    break;
+                case 'ai_copilot':
+                    content.innerHTML = renderAiCopilot();
+                    break;
+            }
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', render);
+    </script>
+</body>
+</html>
